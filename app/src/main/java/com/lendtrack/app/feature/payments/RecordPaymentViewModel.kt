@@ -62,11 +62,12 @@ class RecordPaymentViewModel @Inject constructor(
     val loanOptions: StateFlow<List<LoanSelectionItem>> = combine(
         loanRepo.observeActiveLoans(),
         borrowerRepo.observeAllBorrowers(),
-    ) { loans, borrowers ->
+        loanRepo.observeTotals(),
+    ) { loans, borrowers, totals ->
         val map = borrowers.associateBy { it.id }
         loans.mapNotNull { loan ->
             val borrower = map[loan.borrowerId] ?: return@mapNotNull null
-            val balance  = loan.totalPayable   // approximation; real balance from installments
+            val balance = totals[loan.id]?.outstanding ?: return@mapNotNull null
             LoanSelectionItem(
                 loanId       = loan.id,
                 borrowerName = borrower.name,
@@ -78,7 +79,7 @@ class RecordPaymentViewModel @Inject constructor(
 
     fun updateField(update: PaymentFormFields.() -> PaymentFormFields) {
         _fields.value = _fields.value.update()
-        if (_uiState.value is RecordPaymentUiState.Error) {
+        if (_uiState.value is RecordPaymentUiState.Error || _uiState.value is RecordPaymentUiState.Preview) {
             _uiState.value = RecordPaymentUiState.Idle
         }
     }
@@ -110,13 +111,15 @@ class RecordPaymentViewModel @Inject constructor(
      * Confirm and record the payment.
      */
     fun confirmPayment() {
+        if (_uiState.value !is RecordPaymentUiState.Preview) return
         val f = _fields.value
         _uiState.value = RecordPaymentUiState.Loading
 
         viewModelScope.launch {
             try {
                 val amount = f.amountText.toDouble()
-                val date   = runCatching { LocalDate.parse(f.paymentDate) }.getOrElse { LocalDate.now() }
+                val date = runCatching { LocalDate.parse(f.paymentDate) }.getOrNull()
+                    ?: throw PaymentValidationException("Enter a valid payment date.")
 
                 // Find borrowerId from selected loan
                 val loan = loanRepo.observeLoan(f.selectedLoanId).first()

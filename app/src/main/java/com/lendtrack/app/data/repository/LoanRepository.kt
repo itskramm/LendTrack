@@ -31,6 +31,8 @@ class LoanRepository @Inject constructor(
 ) {
     // ── Observation ───────────────────────────────────────────────────────────
 
+    fun observeTotals() = loanDao.observeTotals().map { rows -> rows.associateBy { it.loanId } }
+
     fun observeActiveLoans(): Flow<List<Loan>> =
         loanDao.observeActive().map { list -> list.map { it.toDomain() } }
 
@@ -198,34 +200,34 @@ class LoanRepository @Inject constructor(
         }
 
         db.withTransaction {
-        val existing = loanDao.getById(loanId)
-            ?: throw LoanValidationException("Loan not found.")
-        if (existing.status != LoanStatus.ACTIVE) {
-            throw LoanValidationException("Only active loans can be edited.")
-        }
+            val existing = loanDao.getById(loanId)
+                ?: throw LoanValidationException("Loan not found.")
+            if (existing.status != LoanStatus.ACTIVE) {
+                throw LoanValidationException("Only active loans can be edited.")
+            }
 
-        // ── Step 4: Payment preservation validation ───────────────────────────
-        // Regeneration cascades to penalties and would reapply fee money as principal.
-        if (latePenaltyDao.getByLoan(loanId).isNotEmpty() ||
-            monthlyInterestChargeDao.getByLoan(loanId).any { it.amountPaid > 0 }) {
-            throw LoanValidationException("Reconcile existing penalties and paid interest before rescheduling.")
-        }
-        val allPayments = paymentDao.getByLoan(loanId)
-        val validPayments = allPayments.filter { !it.isReversed }
-        val totalPaid = validPayments.sumOf { it.amount }
-        val newTotalPayable = principal + interestAmount
+            // ── Step 4: Payment preservation validation ───────────────────────────
+            // Regeneration cascades to penalties and would reapply fee money as principal.
+            if (latePenaltyDao.getByLoan(loanId).isNotEmpty() ||
+                monthlyInterestChargeDao.getByLoan(loanId).any { it.amountPaid > 0 }) {
+                throw LoanValidationException("Reconcile existing penalties and paid interest before rescheduling.")
+            }
+            val allPayments = paymentDao.getByLoan(loanId)
+            val validPayments = allPayments.filter { !it.isReversed }
+            val totalPaid = validPayments.sumOf { it.amount }
+            val newTotalPayable = principal + interestAmount
 
-        if (totalPaid > newTotalPayable + 0.005) {
-            throw LoanValidationException(
-                "Cannot reduce loan below already-paid amount. " +
-                "Total paid: ₱${"%.2f".format(totalPaid)}, " +
-                "new total: ₱${"%.2f".format(newTotalPayable)}."
-            )
-        }
+            if (totalPaid > newTotalPayable + 0.005) {
+                throw LoanValidationException(
+                    "Cannot reduce loan below already-paid amount. " +
+                    "Total paid: ₱${"%.2f".format(totalPaid)}, " +
+                    "new total: ₱${"%.2f".format(newTotalPayable)}."
+                )
+            }
 
-        val now = LocalDateTime.now()
+            val now = LocalDateTime.now()
 
-        // ── Step 5: Transaction structure ─────────────────────────────────────
+            // ── Step 5: Transaction structure ─────────────────────────────────────
 
             // (a) Update loan entity
             val updatedLoan = existing.copy(
@@ -369,24 +371,26 @@ class LoanRepository @Inject constructor(
      * Cancel an active loan. Cannot be undone.
      */
     suspend fun cancelLoan(loanId: String, reason: String) {
-        val existing = loanDao.getById(loanId)
-            ?: throw LoanValidationException("Loan not found.")
-        if (existing.status != LoanStatus.ACTIVE) {
-            throw LoanValidationException("Only active loans can be cancelled.")
-        }
+        db.withTransaction {
+            val existing = loanDao.getById(loanId)
+                ?: throw LoanValidationException("Loan not found.")
+            if (existing.status != LoanStatus.ACTIVE) {
+                throw LoanValidationException("Only active loans can be cancelled.")
+            }
 
-        val now = LocalDateTime.now()
-        loanDao.updateStatus(loanId, LoanStatus.CANCELLED, now.toString())
-        syncDao.insertOperation(
-            SyncOperationEntity(
-                id             = UUID.randomUUID().toString(),
-                operationType  = SyncOperationType.CANCEL_LOAN,
-                entityId       = loanId,
-                payload        = """{"id":"$loanId","reason":"$reason"}""",
-                idempotencyKey = UUID.randomUUID().toString(),
-                createdAt      = now,
+            val now = LocalDateTime.now()
+            loanDao.updateStatus(loanId, LoanStatus.CANCELLED, now.toString())
+            syncDao.insertOperation(
+                SyncOperationEntity(
+                    id             = UUID.randomUUID().toString(),
+                    operationType  = SyncOperationType.CANCEL_LOAN,
+                    entityId       = loanId,
+                    payload        = """{"id":"$loanId","reason":"$reason"}""",
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    createdAt      = now,
+                )
             )
-        )
+        }
         syncTrigger.onLocalWrite()
     }
 

@@ -36,9 +36,10 @@ data class LoanWithBalance(
     val loan:         Loan,
     val installments: List<Installment>,
     val totalApplied: Double,
+    val remainingBalance: Double,
 ) {
-    val balance:          Double get() = loan.totalPayable - totalApplied
-    val remainingBalance: Double get() = installments.sumOf { it.remaining }
+    val balance: Double get() = remainingBalance
+
 }
 
 @HiltViewModel
@@ -95,13 +96,13 @@ class BorrowerDetailViewModel @Inject constructor(
             }
         }
 
-        combine(installmentFlows) { installmentArrays ->
+        combine(installmentFlows) { it.toList() }.combine(loanRepo.observeTotals()) { installmentArrays, totals ->
             val installmentsMap = installmentArrays.toMap()
             
             val enrichedLoans = loans.map { loan ->
                 val installments = installmentsMap[loan.id] ?: emptyList()
-                val applied = installments.sumOf { it.amountPaid }
-                LoanWithBalance(loan, installments, applied)
+                val total = totals[loan.id]
+                LoanWithBalance(loan, installments, total?.paid ?: 0.0, total?.outstanding ?: 0.0)
             }
 
             BorrowerDetailUiState(

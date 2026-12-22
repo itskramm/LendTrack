@@ -265,8 +265,8 @@ data class LoanSummary(
     val borrower:     Borrower,
     val installments: List<Installment>,
     val totalApplied: Double,
+    val balance: Double = loan.totalPayable - totalApplied,
 ) {
-    val balance: Double get() = loan.totalPayable - totalApplied
 }
 
 data class DashboardSummary(

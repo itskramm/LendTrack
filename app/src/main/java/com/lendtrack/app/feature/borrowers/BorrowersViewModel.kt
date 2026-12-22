@@ -46,7 +46,8 @@ class BorrowersViewModel @Inject constructor(
             if (query.isBlank()) borrowerRepo.observeActiveBorrowers()
             else borrowerRepo.searchBorrowers(query)
         }
-        .combine(loanRepo.observeAllLoans()) { borrowers, loans ->
+        .combine(loanRepo.observeAllLoans()) { borrowers, loans -> borrowers to loans }
+        .combine(loanRepo.observeTotals()) { (borrowers, loans), totals ->
             borrowers.map { borrower ->
                 val borrowerLoans = loans.filter { it.borrowerId == borrower.id }
                 val activeLoans   = borrowerLoans.filter { it.status == LoanStatus.ACTIVE }
@@ -54,7 +55,7 @@ class BorrowersViewModel @Inject constructor(
                     borrower           = borrower,
                     loanCount          = borrowerLoans.size,
                     activeLoanCount    = activeLoans.size,
-                    outstandingBalance = activeLoans.sumOf { it.totalPayable },
+                    outstandingBalance = activeLoans.sumOf { totals[it.id]?.outstanding ?: 0.0 },
                 )
             }
         }

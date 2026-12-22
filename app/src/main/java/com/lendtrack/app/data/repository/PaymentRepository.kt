@@ -190,152 +190,152 @@ class PaymentRepository @Inject constructor(
         idempotencyKey:  String = UUID.randomUUID().toString(),
     ): String {
         val savedId = db.withTransaction {
-        // Idempotency guard
-        val existing = paymentDao.getByIdempotencyKey(idempotencyKey)
-        if (existing != null) return@withTransaction existing.id
+            // Idempotency guard
+            val existing = paymentDao.getByIdempotencyKey(idempotencyKey)
+            if (existing != null) return@withTransaction existing.id
 
-        // Validate
-        if (!validAmount(amount))
-            throw PaymentValidationException("Payment amount must be greater than zero.")
+            // Validate
+            if (!validAmount(amount))
+                throw PaymentValidationException("Payment amount must be greater than zero.")
 
-        val loan = loanDao.getById(loanId)
-            ?: throw PaymentValidationException("Loan not found.")
-        if (loan.borrowerId != borrowerId) throw PaymentValidationException("Borrower does not match this loan.")
-        if (loan.status != LoanStatus.ACTIVE)
-            throw PaymentValidationException("Cannot record a payment on a ${loan.status.name.lowercase()} loan.")
+            val loan = loanDao.getById(loanId)
+                ?: throw PaymentValidationException("Loan not found.")
+            if (loan.borrowerId != borrowerId) throw PaymentValidationException("Borrower does not match this loan.")
+            if (loan.status != LoanStatus.ACTIVE)
+                throw PaymentValidationException("Cannot record a payment on a ${loan.status.name.lowercase()} loan.")
 
-        // Get all unpaid items in priority order
-        val penalties = latePenaltyDao.getByLoan(loanId)
-            .map { it.toDomainPenalty() }
-            .filter { it.remaining > 0.005 }
-            .sortedBy { it.penaltyDate }
+            // Get all unpaid items in priority order
+            val penalties = latePenaltyDao.getByLoan(loanId)
+                .map { it.toDomainPenalty() }
+                .filter { it.remaining > 0.005 }
+                .sortedBy { it.penaltyDate }
 
-        val charges = monthlyInterestChargeDao.getByLoan(loanId)
-            .map { it.toDomainCharge() }
-            .filter { it.remaining > 0.005 }
-            .sortedBy { it.chargeDate }
+            val charges = monthlyInterestChargeDao.getByLoan(loanId)
+                .map { it.toDomainCharge() }
+                .filter { it.remaining > 0.005 }
+                .sortedBy { it.chargeDate }
 
-        val installments = installmentDao.getByLoan(loanId)
-        val domainInstallments = installments.map { it.toDomain() }
-        
-        val totalRemaining = penalties.sumOf { it.remaining } +
-                           charges.sumOf { it.remaining } +
-                           domainInstallments.sumOf { it.remaining }
+            val installments = installmentDao.getByLoan(loanId)
+            val domainInstallments = installments.map { it.toDomain() }
 
-        if (amount > totalRemaining + 0.005)
-            throw PaymentValidationException(
-                "Amount ₱${"%.2f".format(amount)} exceeds the loan balance of ₱${"%.2f".format(totalRemaining)}."
-            )
+            val totalRemaining = penalties.sumOf { it.remaining } +
+                               charges.sumOf { it.remaining } +
+                               domainInstallments.sumOf { it.remaining }
 
-        val now       = LocalDateTime.now()
-        val paymentId = UUID.randomUUID().toString()
-
-        // Allocate payment following priority
-        var remaining = amount
-        val updatedPenalties = mutableListOf<LatePenalty>()
-        val updatedCharges = mutableListOf<MonthlyInterestCharge>()
-        var updatedInstallments = domainInstallments
-        val fees = mutableListOf<FeeAllocationEntity>()
-        val allocations = mutableListOf<PaymentAllocationEntity>()
-
-        // 1. Apply to penalties first (oldest first)
-        for (penalty in penalties) {
-            if (remaining <= 0.005) break
-            val allocatedAmount = minOf(remaining, penalty.remaining)
-            fees += FeeAllocationEntity(paymentId, "penalty", penalty.id, allocatedAmount)
-            val newAmountPaid = penalty.amountPaid + allocatedAmount
-            val isPaid = newAmountPaid >= penalty.amount - 0.005
-            
-            updatedPenalties.add(
-                penalty.copy(
-                    amountPaid = newAmountPaid,
-                    isPaid = isPaid
+            if (amount > totalRemaining + 0.005)
+                throw PaymentValidationException(
+                    "Amount ₱${"%.2f".format(amount)} exceeds the loan balance of ₱${"%.2f".format(totalRemaining)}."
                 )
-            )
-            remaining -= allocatedAmount
-        }
 
-        // 2. Apply to monthly charges (oldest first)
-        for (charge in charges) {
-            if (remaining <= 0.005) break
-            val allocatedAmount = minOf(remaining, charge.remaining)
-            fees += FeeAllocationEntity(paymentId, "charge", charge.id, allocatedAmount)
-            val newAmountPaid = charge.amountPaid + allocatedAmount
-            val isPaid = newAmountPaid >= charge.amount - 0.005
-            
-            updatedCharges.add(
-                charge.copy(
-                    amountPaid = newAmountPaid,
-                    isPaid = isPaid
+            val now       = LocalDateTime.now()
+            val paymentId = UUID.randomUUID().toString()
+
+            // Allocate payment following priority
+            var remaining = amount
+            val updatedPenalties = mutableListOf<LatePenalty>()
+            val updatedCharges = mutableListOf<MonthlyInterestCharge>()
+            var updatedInstallments = domainInstallments
+            val fees = mutableListOf<FeeAllocationEntity>()
+            val allocations = mutableListOf<PaymentAllocationEntity>()
+
+            // 1. Apply to penalties first (oldest first)
+            for (penalty in penalties) {
+                if (remaining <= 0.005) break
+                val allocatedAmount = minOf(remaining, penalty.remaining)
+                fees += FeeAllocationEntity(paymentId, "penalty", penalty.id, allocatedAmount)
+                val newAmountPaid = penalty.amountPaid + allocatedAmount
+                val isPaid = newAmountPaid >= penalty.amount - 0.005
+
+                updatedPenalties.add(
+                    penalty.copy(
+                        amountPaid = newAmountPaid,
+                        isPaid = isPaid
+                    )
                 )
-            )
-            remaining -= allocatedAmount
-        }
-
-        // 3. Apply to installments
-        if (remaining > 0.005) {
-            val allocationResult = LoanCalculator.applyPayment(paymentId, remaining, domainInstallments)
-            updatedInstallments = allocationResult.updatedInstallments
-            allocations += allocationResult.allocations.map {
-                PaymentAllocationEntity(it.id, paymentId, it.installmentId, it.allocatedAmount, now)
+                remaining -= allocatedAmount
             }
-        }
 
-        // Build entities
-        val paymentEntity = PaymentEntity(
-            id             = paymentId,
-            loanId         = loanId,
-            borrowerId     = borrowerId,
-            amount         = amount,
-            paymentDate    = paymentDate,
-            paymentMethod  = paymentMethod,
-            referenceNumber = referenceNumber.trim(),
-            notes          = notes.trim(),
-            idempotencyKey = idempotencyKey,
-            createdAt      = now,
-            syncStatus     = SyncStatus.PENDING,
-        )
+            // 2. Apply to monthly charges (oldest first)
+            for (charge in charges) {
+                if (remaining <= 0.005) break
+                val allocatedAmount = minOf(remaining, charge.remaining)
+                fees += FeeAllocationEntity(paymentId, "charge", charge.id, allocatedAmount)
+                val newAmountPaid = charge.amountPaid + allocatedAmount
+                val isPaid = newAmountPaid >= charge.amount - 0.005
 
-        // Convert updated entities
-        val penaltyEntities = updatedPenalties.map { p ->
-            val original = latePenaltyDao.getById(p.id)!!
-            original.copy(amountPaid = p.amountPaid, isPaid = p.isPaid)
-        }
+                updatedCharges.add(
+                    charge.copy(
+                        amountPaid = newAmountPaid,
+                        isPaid = isPaid
+                    )
+                )
+                remaining -= allocatedAmount
+            }
 
-        val chargeEntities = updatedCharges.map { c ->
-            val original = monthlyInterestChargeDao.getById(c.id)!!
-            original.copy(amountPaid = c.amountPaid, isPaid = c.isPaid)
-        }
+            // 3. Apply to installments
+            if (remaining > 0.005) {
+                val allocationResult = LoanCalculator.applyPayment(paymentId, remaining, domainInstallments)
+                updatedInstallments = allocationResult.updatedInstallments
+                allocations += allocationResult.allocations.map {
+                    PaymentAllocationEntity(it.id, paymentId, it.installmentId, it.allocatedAmount, now)
+                }
+            }
 
-        val installmentEntities = updatedInstallments.map { domain ->
-            val original = installments.first { it.id == domain.id }
-            original.copy(amountPaid = domain.amountPaid)
-        }
+            // Build entities
+            val paymentEntity = PaymentEntity(
+                id             = paymentId,
+                loanId         = loanId,
+                borrowerId     = borrowerId,
+                amount         = amount,
+                paymentDate    = paymentDate,
+                paymentMethod  = paymentMethod,
+                referenceNumber = referenceNumber.trim(),
+                notes          = notes.trim(),
+                idempotencyKey = idempotencyKey,
+                createdAt      = now,
+                syncStatus     = SyncStatus.PENDING,
+            )
 
-        // Check if loan is now fully paid
-        val newBalance = totalRemaining - amount
-        if (kotlin.math.abs(fees.sumOf { it.amount } + allocations.sumOf { it.allocatedAmount } - amount) > 0.005)
-            throw PaymentValidationException("Allocation total does not match payment.")
-        val loanCompleted = newBalance <= 0.005
+            // Convert updated entities
+            val penaltyEntities = updatedPenalties.map { p ->
+                val original = latePenaltyDao.getById(p.id)!!
+                original.copy(amountPaid = p.amountPaid, isPaid = p.isPaid)
+            }
 
-        val syncOp = SyncOperationEntity(
-            id             = UUID.randomUUID().toString(),
-            operationType  = SyncOperationType.RECORD_PAYMENT,
-            entityId       = paymentId,
-            payload        = """{"paymentId":"$paymentId","loanId":"$loanId","borrowerId":"$borrowerId","amount":$amount,"date":"$paymentDate","method":"${paymentMethod.name}","idempotencyKey":"$idempotencyKey"}""",
-            idempotencyKey = idempotencyKey,
-            createdAt      = now,
-        )
+            val chargeEntities = updatedCharges.map { c ->
+                val original = monthlyInterestChargeDao.getById(c.id)!!
+                original.copy(amountPaid = c.amountPaid, isPaid = c.isPaid)
+            }
 
-        val activity = ActivityLogEntity(
-            id              = UUID.randomUUID().toString(),
-            type            = ActivityType.PAYMENT,
-            description     = "Payment of ₱${"%.2f".format(amount)} recorded — loan $loanId",
-            relatedEntityId = paymentId,
-            occurredAt      = now,
-        )
+            val installmentEntities = updatedInstallments.map { domain ->
+                val original = installments.first { it.id == domain.id }
+                original.copy(amountPaid = domain.amountPaid)
+            }
 
-        // Atomic write
+            // Check if loan is now fully paid
+            val newBalance = totalRemaining - amount
+            if (kotlin.math.abs(fees.sumOf { it.amount } + allocations.sumOf { it.allocatedAmount } - amount) > 0.005)
+                throw PaymentValidationException("Allocation total does not match payment.")
+            val loanCompleted = newBalance <= 0.005
+
+            val syncOp = SyncOperationEntity(
+                id             = UUID.randomUUID().toString(),
+                operationType  = SyncOperationType.RECORD_PAYMENT,
+                entityId       = paymentId,
+                payload        = """{"paymentId":"$paymentId","loanId":"$loanId","borrowerId":"$borrowerId","amount":$amount,"date":"$paymentDate","method":"${paymentMethod.name}","idempotencyKey":"$idempotencyKey"}""",
+                idempotencyKey = idempotencyKey,
+                createdAt      = now,
+            )
+
+            val activity = ActivityLogEntity(
+                id              = UUID.randomUUID().toString(),
+                type            = ActivityType.PAYMENT,
+                description     = "Payment of ₱${"%.2f".format(amount)} recorded — loan $loanId",
+                relatedEntityId = paymentId,
+                occurredAt      = now,
+            )
+
+            // Atomic write
             paymentDao.insertPayment(paymentEntity)
             paymentDao.insertFees(fees)
             paymentDao.insertAllocations(allocations)
@@ -383,34 +383,34 @@ class PaymentRepository @Inject constructor(
         db.withTransaction {
             val payment = restorePayment(paymentId)
             val now = LocalDateTime.now()
-        // Mark payment reversed
-        paymentDao.updatePayment(payment.copy(isReversed = true, reversalReason = reason))
+            // Mark payment reversed
+            paymentDao.updatePayment(payment.copy(isReversed = true, reversalReason = reason))
 
-        // Re-activate loan if it was completed
-        val loan = loanDao.getById(payment.loanId)
-        if (loan?.status == LoanStatus.COMPLETED) {
-            loanDao.updateStatus(payment.loanId, LoanStatus.ACTIVE, now.toString())
-        }
+            // Re-activate loan if it was completed
+            val loan = loanDao.getById(payment.loanId)
+            if (loan?.status == LoanStatus.COMPLETED) {
+                loanDao.updateStatus(payment.loanId, LoanStatus.ACTIVE, now.toString())
+            }
 
-        val syncOp = SyncOperationEntity(
-            id             = UUID.randomUUID().toString(),
-            operationType  = SyncOperationType.REVERSE_PAYMENT,
-            entityId       = paymentId,
-            payload        = """{"paymentId":"$paymentId","reason":"$reason"}""",
-            idempotencyKey = UUID.randomUUID().toString(),
-            createdAt      = now,
-        )
+            val syncOp = SyncOperationEntity(
+                id             = UUID.randomUUID().toString(),
+                operationType  = SyncOperationType.REVERSE_PAYMENT,
+                entityId       = paymentId,
+                payload        = """{"paymentId":"$paymentId","reason":"$reason"}""",
+                idempotencyKey = UUID.randomUUID().toString(),
+                createdAt      = now,
+            )
 
-        val activity = ActivityLogEntity(
-            id              = UUID.randomUUID().toString(),
-            type            = ActivityType.ADJUSTMENT,
-            description     = "Payment reversed — $reason",
-            relatedEntityId = paymentId,
-            occurredAt      = now,
-        )
+            val activity = ActivityLogEntity(
+                id              = UUID.randomUUID().toString(),
+                type            = ActivityType.ADJUSTMENT,
+                description     = "Payment reversed — $reason",
+                relatedEntityId = paymentId,
+                occurredAt      = now,
+            )
 
-        syncDao.insertOperation(syncOp)
-        syncDao.insertActivity(activity)
+            syncDao.insertOperation(syncOp)
+            syncDao.insertActivity(activity)
         }
         syncTrigger.onLocalWrite()
     }

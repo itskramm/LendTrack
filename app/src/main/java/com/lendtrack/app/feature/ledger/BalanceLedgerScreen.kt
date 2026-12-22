@@ -214,10 +214,7 @@ private fun LedgerRow(
     onDelete:     () -> Unit,
 ) {
     val today = LocalDate.now()
-    // G-6: use totalApplied for the pre-expand balance so it's always correct.
-    // When installments are loaded (post-expand) use the precise remaining sum.
-    val displayBalance = installments?.sumOf { it.remaining }
-        ?: (ls.loan.totalPayable - ls.totalApplied)
+    val displayBalance = ls.balance
 
     Row(
         modifier = Modifier

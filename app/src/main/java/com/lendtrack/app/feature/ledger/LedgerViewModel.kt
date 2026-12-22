@@ -2,7 +2,6 @@ package com.lendtrack.app.feature.ledger
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.lendtrack.app.core.database.dao.InstallmentDao
 import com.lendtrack.app.data.repository.BorrowerRepository
 import com.lendtrack.app.data.repository.LoanRepository
 import com.lendtrack.app.data.repository.PaymentRepository
@@ -18,7 +17,6 @@ class LedgerViewModel @Inject constructor(
     private val loanRepo:       LoanRepository,
     private val borrowerRepo:   BorrowerRepository,
     private val paymentRepo:    PaymentRepository,
-    private val installmentDao: InstallmentDao,
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -30,7 +28,8 @@ class LedgerViewModel @Inject constructor(
             combine(
                 loanRepo.observeAllLoans(),
                 borrowerRepo.observeAllBorrowers(),
-            ) { loans, borrowers ->
+                loanRepo.observeTotals(),
+            ) { loans, borrowers, totals ->
                 val borrowerMap = borrowers.associateBy { it.id }
                 loans
                     .filter { loan ->
@@ -39,15 +38,12 @@ class LedgerViewModel @Inject constructor(
                     }
                     .mapNotNull { loan ->
                         val borrower = borrowerMap[loan.borrowerId] ?: return@mapNotNull null
-                        // Compute real totalApplied from installment amountPaid sums
-                        // This is a coroutine suspend call inside a Flow map — safe here
-                        // because flatMapLatest already runs on a coroutine context.
-                        val totalPaid = installmentDao.getTotalPaid(loan.id)
                         LoanSummary(
                             loan         = loan,
                             borrower     = borrower,
                             installments = emptyList(),   // lazy-loaded on expand
-                            totalApplied = totalPaid,
+                            totalApplied = totals[loan.id]?.paid ?: 0.0,
+                            balance = totals[loan.id]?.outstanding ?: 0.0,
                         )
                     }
             }

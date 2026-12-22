@@ -124,9 +124,11 @@ class BorrowerRepository @Inject constructor(
             occurredAt      = now,
         )
 
-        borrowerDao.insert(entity)
-        syncDao.insertOperation(syncOp)
-        syncDao.insertActivity(activity)
+        db.withTransaction {
+            borrowerDao.insert(entity)
+            syncDao.insertOperation(syncOp)
+            syncDao.insertActivity(activity)
+        }
         syncTrigger.onLocalWrite()
 
         return id
@@ -154,66 +156,70 @@ class BorrowerRepository @Inject constructor(
         idDocumentFirebasePath:       String? = null,
         billingAddressFirebasePath:   String? = null,
     ) {
-        val existing = borrowerDao.getById(id)
-            ?: throw BorrowerValidationException("Borrower not found.")
-        if (name.isBlank())          throw BorrowerValidationException("Full name is required.")
-        if (contactNumber.isBlank()) throw BorrowerValidationException("Contact number is required.")
+        db.withTransaction {
+            val existing = borrowerDao.getById(id)
+                ?: throw BorrowerValidationException("Borrower not found.")
+            if (name.isBlank())          throw BorrowerValidationException("Full name is required.")
+            if (contactNumber.isBlank()) throw BorrowerValidationException("Contact number is required.")
 
-        val now = LocalDateTime.now()
-        borrowerDao.update(
-            existing.copy(
-                name                          = name.trim(),
-                contactNumber                 = contactNumber.trim(),
-                preferredPaymentChannel       = preferredPaymentChannel,
-                secondaryContactName          = secondaryContactName.trim(),
-                secondaryContactNumber        = secondaryContactNumber.trim(),
-                secondaryContactRelationship  = secondaryContactRelationship.trim(),
-                governmentIdType              = governmentIdType.trim(),
-                governmentIdNumber            = governmentIdNumber.trim(),
-                address                       = address.trim(),
-                barangay                      = barangay.trim(),
-                occupation                    = occupation.trim(),
-                notes                         = notes.trim(),
-                idDocumentUri                 = idDocumentUri,
-                billingAddressDocumentUri     = billingAddressDocumentUri,
-                idDocumentFirebasePath        = idDocumentFirebasePath,
-                billingAddressFirebasePath    = billingAddressFirebasePath,
-                updatedAt                     = now,
-                syncStatus                    = SyncStatus.PENDING,
+            val now = LocalDateTime.now()
+            borrowerDao.update(
+                existing.copy(
+                    name                          = name.trim(),
+                    contactNumber                 = contactNumber.trim(),
+                    preferredPaymentChannel       = preferredPaymentChannel,
+                    secondaryContactName          = secondaryContactName.trim(),
+                    secondaryContactNumber        = secondaryContactNumber.trim(),
+                    secondaryContactRelationship  = secondaryContactRelationship.trim(),
+                    governmentIdType              = governmentIdType.trim(),
+                    governmentIdNumber            = governmentIdNumber.trim(),
+                    address                       = address.trim(),
+                    barangay                      = barangay.trim(),
+                    occupation                    = occupation.trim(),
+                    notes                         = notes.trim(),
+                    idDocumentUri                 = idDocumentUri,
+                    billingAddressDocumentUri     = billingAddressDocumentUri,
+                    idDocumentFirebasePath        = idDocumentFirebasePath,
+                    billingAddressFirebasePath    = billingAddressFirebasePath,
+                    updatedAt                     = now,
+                    syncStatus                    = SyncStatus.PENDING,
+                )
             )
-        )
-        syncDao.insertOperation(
-            SyncOperationEntity(
-                id             = UUID.randomUUID().toString(),
-                operationType  = SyncOperationType.UPDATE_BORROWER,
-                entityId       = id,
-                payload        = """{"id":"$id","name":"${name.trim()}"}""",
-                idempotencyKey = UUID.randomUUID().toString(),
-                createdAt      = now,
+            syncDao.insertOperation(
+                SyncOperationEntity(
+                    id             = UUID.randomUUID().toString(),
+                    operationType  = SyncOperationType.UPDATE_BORROWER,
+                    entityId       = id,
+                    payload        = """{"id":"$id","name":"${name.trim()}"}""",
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    createdAt      = now,
+                )
             )
-        )
+        }
         syncTrigger.onLocalWrite()
     }
 
     suspend fun archiveBorrower(id: String, activeLoansCount: Int) {
-        if (activeLoansCount > 0)
-            throw BorrowerValidationException(
-                "Cannot archive a borrower with active loans. Close or cancel all loans first."
+        db.withTransaction {
+            if (activeLoansCount > 0)
+                throw BorrowerValidationException(
+                    "Cannot archive a borrower with active loans. Close or cancel all loans first."
+                )
+            val existing = borrowerDao.getById(id)
+                ?: throw BorrowerValidationException("Borrower not found.")
+            val now = LocalDateTime.now()
+            borrowerDao.update(existing.copy(isArchived = true, updatedAt = now, syncStatus = SyncStatus.PENDING))
+            syncDao.insertOperation(
+                SyncOperationEntity(
+                    id             = UUID.randomUUID().toString(),
+                    operationType  = SyncOperationType.ARCHIVE_BORROWER,
+                    entityId       = id,
+                    payload        = """{"id":"$id"}""",
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    createdAt      = now,
+                )
             )
-        val existing = borrowerDao.getById(id)
-            ?: throw BorrowerValidationException("Borrower not found.")
-        val now = LocalDateTime.now()
-        borrowerDao.update(existing.copy(isArchived = true, updatedAt = now, syncStatus = SyncStatus.PENDING))
-        syncDao.insertOperation(
-            SyncOperationEntity(
-                id             = UUID.randomUUID().toString(),
-                operationType  = SyncOperationType.ARCHIVE_BORROWER,
-                entityId       = id,
-                payload        = """{"id":"$id"}""",
-                idempotencyKey = UUID.randomUUID().toString(),
-                createdAt      = now,
-            )
-        )
+        }
         syncTrigger.onLocalWrite()
     }
 

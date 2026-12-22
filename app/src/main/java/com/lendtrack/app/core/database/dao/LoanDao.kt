@@ -6,8 +6,23 @@ import com.lendtrack.app.domain.model.LoanStatus
 import com.lendtrack.app.domain.model.SyncStatus
 import kotlinx.coroutines.flow.Flow
 
+data class LoanTotals(val loanId: String, val outstanding: Double, val paid: Double)
+
 @Dao
 interface LoanDao {
+    @Query("""
+        SELECT l.id AS loanId,
+            CASE WHEN l.status='ACTIVE' THEN ROUND(SUM(items.amount - items.amount_paid),2)
+                ELSE 0.0 END AS outstanding,
+            ROUND(SUM(items.amount_paid),2) AS paid
+        FROM loans l JOIN (
+            SELECT loan_id,amount,amount_paid FROM installments
+            UNION ALL SELECT loan_id,amount,amount_paid FROM monthly_interest_charges
+            UNION ALL SELECT loan_id,amount,amount_paid FROM late_penalties
+        ) items ON items.loan_id=l.id GROUP BY l.id
+    """)
+    fun observeTotals(): Flow<List<LoanTotals>>
+
 
     @Query("SELECT * FROM loans WHERE status = 'ACTIVE' ORDER BY created_at DESC")
     fun observeActive(): Flow<List<LoanEntity>>
