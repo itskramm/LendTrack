@@ -17,7 +17,16 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 @InstallIn(SingletonComponent::class)
 object SyncModule {
     @Provides
-    fun provideSyncTrigger(manager: FirebaseSyncManager): SyncTrigger = SyncTrigger(manager::onLocalWrite)
+    fun provideSyncTrigger(manager: FirebaseSyncManager, @ApplicationContext context: Context): SyncTrigger =
+        SyncTrigger {
+            manager.onLocalWrite()
+            // Scheduling failure must not report an already committed payment as failed.
+            try {
+                com.lendtrack.app.workers.LedgerSyncWorker.afterWrite(context)
+            } catch (e: IllegalStateException) {
+                android.util.Log.w("LedgerSync", "Background scheduling unavailable", e)
+            }
+        }
 
     @Provides
     @Singleton

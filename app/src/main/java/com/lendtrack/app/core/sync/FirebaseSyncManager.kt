@@ -33,6 +33,24 @@ class FirebaseSyncManager @Inject constructor(
 
     val accountSuffix get() = auth.currentUser?.uid?.takeLast(6) ?: "Signed out"
 
+    // A previous SYNCED state must never satisfy a later background request.
+    private val tickets = java.util.concurrent.atomic.AtomicLong()
+    private data class Completion(val uid: String, val ticket: Long, val retry: Boolean)
+    private val completion = MutableStateFlow<Completion?>(null)
+
+    suspend fun syncInBackground(pendingOnly: Boolean): Boolean {
+        val uid = auth.currentUser?.uid ?: return true
+        if (accounts.needsConfirmation(uid) || !prefs.syncEnabled.first()) return true
+        if (pendingOnly && accounts.forAccount(uid).syncDao().observeUnsyncedCount().first() == 0)
+            return true
+        val ticket = tickets.incrementAndGet()
+        onLocalWrite()
+        val outcome = withTimeoutOrNull(70_000) {
+            completion.filterNotNull().first { it.uid == uid && it.ticket >= ticket }
+        }
+        return auth.currentUser?.uid != uid || outcome?.retry == false
+    }
+
     fun onLocalWrite() { requests.trySend(Unit) }
 
     fun start() {
@@ -89,6 +107,7 @@ class FirebaseSyncManager @Inject constructor(
                     detail.value = "Synchronization is paused."
                     continue
                 }
+                val ticket = tickets.get()
                 state.value = SyncStatus.PENDING
                 detail.value = "Checking this account’s ledger…"
                 try {
@@ -106,14 +125,24 @@ class FirebaseSyncManager @Inject constructor(
                         reconcile(uid, db, root, ledger)
                     } ?: throw java.util.concurrent.TimeoutException()
                     cancelled.get()?.let { throw it.toException() }
+                    if (!online.value || auth.currentUser?.uid != uid) {
+                        state.value = SyncStatus.PENDING
+                        detail.value = "Waiting for Firebase to reconnect."
+                        continue
+                    }
                     if (conflicts.isNotEmpty()) {
                         state.value = SyncStatus.REQUIRES_ATTENTION
                         detail.value = "Conflicting edits on ${conflicts.size} records. Both versions retained. Review before making further changes."
+                    } else if (db.syncDao().observeUnsyncedCount().first() > 0) {
+                        // A write arrived during the network round trip.
+                        onLocalWrite()
+                        continue
                     } else {
                         synced.value = LocalDateTime.now().toString()
                         state.value = SyncStatus.SYNCED
                         detail.value = "This device matched its Firebase ledger at the last check."
                     }
+                    completion.value = Completion(uid, ticket, retry = false)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -129,6 +158,7 @@ class FirebaseSyncManager @Inject constructor(
                             "Could not restore the ledger on this device. Keep local data and check the database migration."
                         else -> "Sync incomplete. Local records retained. Check Firebase and retry."
                     }
+                    completion.value = Completion(uid, ticket, retry = e !is LegacyMismatch)
                     delay(15_000)
                     onLocalWrite()
                 }

@@ -138,7 +138,7 @@ fun SettingsScreen(
                     LtSyncBadge(syncStatus)
                 }
                 LtButton(
-                    text    = if (isSyncing) "Syncing..." else "Force Sync Now",
+                    text    = if (isSyncing) "Syncing..." else "Check now",
                     onClick = {
                         viewModel.forceSyncAll()
                     },
@@ -217,7 +217,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        "Tap \"Force Sync Now\" to check this account for changes.",
+                        "Sync runs automatically after changes, on reconnect and when you reopen the app. Android schedules background checks when online.",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -230,9 +230,9 @@ fun SettingsScreen(
             listOf(
                 SyncStatus.SYNCED             to "Confirmed and saved in Firebase.",
                 SyncStatus.PENDING            to "Saved locally, waiting to upload.",
-                SyncStatus.SYNCING            to "Currently uploading.",
+                SyncStatus.SYNCING            to "Checking for changes and transferring records.",
                 SyncStatus.FAILED             to "Upload failed — will retry automatically.",
-                SyncStatus.REQUIRES_ATTENTION to "Server rejected — needs your review.",
+                SyncStatus.REQUIRES_ATTENTION to "Check sync diagnostics for details.",
             ).forEach { (status, description) ->
                 Row(
                     modifier              = Modifier.fillMaxWidth().padding(vertical = 6.dp),

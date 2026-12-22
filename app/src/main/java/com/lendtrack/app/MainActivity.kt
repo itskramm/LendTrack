@@ -120,6 +120,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as LendTrackApplication).syncManager.onLocalWrite()
+    }
+
     private fun applyImmersiveMode(enabled: Boolean) {
         if (enabled) {
             // Enable immersive mode

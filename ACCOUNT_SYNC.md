@@ -18,7 +18,7 @@ The original local copy takes precedence for matching borrower IDs on initial bo
 
 The client compares a borrower and dependent financial rows with the last acknowledged copy and the current remote copy. Independent borrower changes can merge. Conflicting changes to the same borrower are held for review. The app does not merge concurrent financial edits or offer automatic resolution. Preserve both devices and reconcile against receipts before continuing. Do not clear storage to resolve a conflict. Missing legacy payment splits block reversal unless the only recorded payment matches all paid rows.
 
-The current implementation reads a full account ledger and compares borrower snapshots. It is intended for small ledgers. The rules cap each encoded record at one million characters. Sync requires the app to run while connected.
+The current implementation reads a full account ledger and compares borrower snapshots. It is intended for small ledgers. The rules cap each encoded record at one million characters. While the app runs, Firebase changes and local writes trigger automatic sync. WorkManager schedules network-constrained recovery after writes and a periodic check every 15 minutes. Android may defer background work. Opening the app also triggers a check. A force-stopped app must be reopened.
 
 ## Verification
 

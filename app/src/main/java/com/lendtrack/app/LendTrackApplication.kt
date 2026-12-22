@@ -43,6 +43,7 @@ class LendTrackApplication : Application(), Configuration.Provider {
 
         try {
             syncManager.start()
+            com.lendtrack.app.workers.LedgerSyncWorker.schedule(this)
         } catch (e: Exception) {
             Log.e(TAG, "SyncManager start error: ${e.message}", e)
         }
