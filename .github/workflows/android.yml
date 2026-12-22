@@ -1,7 +1,7 @@
 name: Android checks
 on:
   push:
-    branches: [fix/account-ledger-sync]
+    branches: [master, fix/account-ledger-sync]
   pull_request:
     branches: [master]
 permissions:

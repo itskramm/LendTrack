@@ -31,6 +31,8 @@ class FirebaseSyncManager @Inject constructor(
     private val synced = MutableStateFlow<String?>(null)
     val lastSync = synced.asStateFlow()
 
+    val accountSuffix get() = auth.currentUser?.uid?.takeLast(6) ?: "Signed out"
+
     fun onLocalWrite() { requests.trySend(Unit) }
 
     fun start() {
@@ -56,9 +58,13 @@ class FirebaseSyncManager @Inject constructor(
         val root = firebase.getReference("lendtrack").child(uid)
         val ledger = root.child("ledgerV8")
         val connected = firebase.getReference(".info/connected")
+        val cancelled = java.util.concurrent.atomic.AtomicReference<DatabaseError?>(null)
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) = onLocalWrite()
-            override fun onCancelled(error: DatabaseError) { onLocalWrite() }
+            override fun onCancelled(error: DatabaseError) {
+                cancelled.set(error)
+                onLocalWrite()
+            }
         }
         ledger.addValueEventListener(listener)
         val online = MutableStateFlow(false)
@@ -77,7 +83,12 @@ class FirebaseSyncManager @Inject constructor(
             onLocalWrite()
             for (request in requests) {
                 delay(250)
-                if (auth.currentUser?.uid != uid || !prefs.syncEnabled.first()) continue
+                if (auth.currentUser?.uid != uid) continue
+                if (!prefs.syncEnabled.first()) {
+                    state.value = SyncStatus.REQUIRES_ATTENTION
+                    detail.value = "Synchronization is paused."
+                    continue
+                }
                 state.value = SyncStatus.PENDING
                 detail.value = "Checking this account’s ledger…"
                 try {
@@ -85,22 +96,39 @@ class FirebaseSyncManager @Inject constructor(
                         detail.value = "Offline. Changes remain on this device until reconnection."
                         continue
                     }
-                    val conflicts = reconcile(uid, db, root, ledger)
+                    // Firebase detaches a rejected listener permanently. Reattach on retry.
+                    if (cancelled.getAndSet(null) != null) {
+                        ledger.removeEventListener(listener)
+                        ledger.addValueEventListener(listener)
+                    }
+                    state.value = SyncStatus.SYNCING
+                    val conflicts = withTimeoutOrNull(45_000) {
+                        reconcile(uid, db, root, ledger)
+                    } ?: throw java.util.concurrent.TimeoutException()
+                    cancelled.get()?.let { throw it.toException() }
                     if (conflicts.isNotEmpty()) {
                         state.value = SyncStatus.REQUIRES_ATTENTION
                         detail.value = "Conflicting edits on ${conflicts.size} records. Both versions retained. Review before making further changes."
                     } else {
                         synced.value = LocalDateTime.now().toString()
                         state.value = SyncStatus.SYNCED
-                        detail.value = "Up to date across devices signed into this account."
+                        detail.value = "This device matched its Firebase ledger at the last check."
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     state.value = SyncStatus.REQUIRES_ATTENTION
-                    detail.value = if (e is LegacyMismatch)
-                        "Older cloud totals disagree. Sync the original device first and reconcile the old payments."
-                    else "Sync incomplete. Local records retained. Check connectivity and database permissions."
+                    detail.value = when {
+                        e is LegacyMismatch -> "Older cloud totals disagree. Sync the original device first and reconcile the old payments."
+                        cancelled.get()?.code == DatabaseError.PERMISSION_DENIED ||
+                            e.message?.contains("permission", ignoreCase = true) == true ->
+                            "Firebase denied access. Check the signed-in account and Realtime Database rules for lendtrack/{uid}/ledgerV8."
+                        e is java.util.concurrent.TimeoutException ->
+                            "No Firebase confirmation yet. Keep this device online while the app retries."
+                        e is android.database.SQLException || e is org.json.JSONException ->
+                            "Could not restore the ledger on this device. Keep local data and check the database migration."
+                        else -> "Sync incomplete. Local records retained. Check Firebase and retry."
+                    }
                     delay(15_000)
                     onLocalWrite()
                 }

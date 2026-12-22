@@ -37,6 +37,7 @@ class SettingsViewModel @Inject constructor(
 
     val lastSyncTime = syncManager.lastSync
     val syncMessage = syncManager.message
+    val accountSuffix = syncManager.accountSuffix
 
     val themeMode: StateFlow<ThemePreferences.ThemeMode> = themePreferences.themeMode
         .stateIn(
@@ -58,6 +59,7 @@ class SettingsViewModel @Inject constructor(
         requiresAttentionCount, syncManager.status,
     ) { pending, attention, remote ->
         when {
+            remote == SyncStatus.SYNCING -> remote
             attention > 0 || remote == SyncStatus.REQUIRES_ATTENTION -> SyncStatus.REQUIRES_ATTENTION
             pending   > 0 -> SyncStatus.PENDING
             else          -> remote

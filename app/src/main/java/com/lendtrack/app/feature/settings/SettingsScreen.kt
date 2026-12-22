@@ -37,7 +37,7 @@ fun SettingsScreen(
     val themeMode    by viewModel.themeMode.collectAsStateWithLifecycle()
     val immersiveMode by viewModel.immersiveMode.collectAsStateWithLifecycle()
     var showSignOutDialog by remember { mutableStateOf(false) }
-    var isSyncing by remember { mutableStateOf(false) }
+    val isSyncing = syncStatus == SyncStatus.SYNCING
 
     // Confirm sign-out dialog
     if (showSignOutDialog) {
@@ -140,20 +140,11 @@ fun SettingsScreen(
                 LtButton(
                     text    = if (isSyncing) "Syncing..." else "Force Sync Now",
                     onClick = {
-                        isSyncing = true
                         viewModel.forceSyncAll()
                     },
                     icon    = Icons.Filled.Sync,
                     enabled = !isSyncing,
                 )
-            }
-
-            // Reset syncing state after sync completes (approximate)
-            LaunchedEffect(isSyncing) {
-                if (isSyncing) {
-                    kotlinx.coroutines.delay(2000)
-                    isSyncing = false
-                }
             }
 
             if (isSyncing) {
@@ -177,6 +168,10 @@ fun SettingsScreen(
             LtDivider()
             Spacer(Modifier.height(12.dp))
 
+            InfoRow(
+                label = "Account ID (last 6)",
+                value = viewModel.accountSuffix,
+            )
             InfoRow(
                 label = "Network Status",
                 value = if (isOnline) "Online" else "Offline",
@@ -253,7 +248,7 @@ fun SettingsScreen(
 
         // ── App info ───────────────────────────────────────────────────────
         LtPanel(title = "App Information") {
-            InfoRow("Version",    "1.0.0")
+            InfoRow("Version", com.lendtrack.app.BuildConfig.VERSION_NAME)
             LtDivider()
             InfoRow("Local DB",   "Room (SQLite)")
             LtDivider()
