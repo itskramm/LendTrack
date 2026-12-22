@@ -312,3 +312,14 @@ data class LatePenaltyEntity(
     @ColumnInfo(name = "created_at")     val createdAt: LocalDateTime,
     @ColumnInfo(name = "sync_status")    val syncStatus: SyncStatus = SyncStatus.PENDING,
 )
+
+@Entity(tableName = "fee_allocations",
+    primaryKeys = ["payment_id", "kind", "target_id"],
+    foreignKeys = [ForeignKey(entity = PaymentEntity::class, parentColumns = ["id"],
+        childColumns = ["payment_id"], onDelete = ForeignKey.CASCADE)])
+data class FeeAllocationEntity(
+    @ColumnInfo(name = "payment_id") val paymentId: String,
+    val kind: String,
+    @ColumnInfo(name = "target_id") val targetId: String,
+    val amount: Double,
+)

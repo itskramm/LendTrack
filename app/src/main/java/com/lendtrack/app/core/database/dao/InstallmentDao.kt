@@ -25,19 +25,19 @@ interface InstallmentDao {
     @Query("SELECT * FROM installments WHERE id = :id")
     suspend fun getById(id: String): InstallmentEntity?
 
-    @Query("SELECT * FROM installments WHERE due_date = :date ORDER BY due_date ASC")
+    @Query("SELECT * FROM installments WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND due_date = :date ORDER BY due_date ASC")
     fun observeByDate(date: String): Flow<List<InstallmentEntity>>
 
     @Query("""
         SELECT * FROM installments
-        WHERE due_date BETWEEN :from AND :to
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND due_date BETWEEN :from AND :to
         ORDER BY due_date ASC
     """)
     fun observeInRange(from: String, to: String): Flow<List<InstallmentEntity>>
 
     @Query("""
         SELECT * FROM installments
-        WHERE due_date < :before
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND due_date < :before
           AND (amount - amount_paid) > 0.001
         ORDER BY due_date ASC
     """)
@@ -46,7 +46,7 @@ interface InstallmentDao {
     /** Suspend version of overdue — used by notification worker */
     @Query("""
         SELECT * FROM installments
-        WHERE due_date < :before
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND due_date < :before
           AND (amount - amount_paid) > 0.001
         ORDER BY due_date ASC
     """)
@@ -55,7 +55,7 @@ interface InstallmentDao {
     /** Installments due between two dates (today + tomorrow) — for due-soon notifications */
     @Query("""
         SELECT * FROM installments
-        WHERE due_date BETWEEN :from AND :to
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND due_date BETWEEN :from AND :to
           AND (amount - amount_paid) > 0.001
         ORDER BY due_date ASC
     """)
@@ -63,7 +63,7 @@ interface InstallmentDao {
 
     @Query("""
         SELECT * FROM installments
-        WHERE due_date = :today
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND due_date = :today
           AND (amount - amount_paid) > 0.001
         ORDER BY installment_number ASC
     """)
@@ -88,7 +88,7 @@ interface InstallmentDao {
     @Query("""
         SELECT COALESCE(SUM(amount - amount_paid), 0.0)
         FROM installments
-        WHERE (amount - amount_paid) > 0.001
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE') AND (amount - amount_paid) > 0.001
     """)
     fun observeTotalOutstanding(): Flow<Double>
 

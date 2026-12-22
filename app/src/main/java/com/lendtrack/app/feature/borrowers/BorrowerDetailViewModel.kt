@@ -516,25 +516,8 @@ class BorrowerDetailViewModel @Inject constructor(
                             when (downloadState) {
                                 is DownloadState.Success -> {
                                     // Update borrower with local URI
-                                    borrowerRepo.updateBorrower(
-                                        id = borrowerId,
-                                        name = borrower.name,
-                                        contactNumber = borrower.contactNumber,
-                                        preferredPaymentChannel = borrower.preferredPaymentChannel,
-                                        secondaryContactName = borrower.secondaryContactName,
-                                        secondaryContactNumber = borrower.secondaryContactNumber,
-                                        secondaryContactRelationship = borrower.secondaryContactRelationship,
-                                        governmentIdType = borrower.governmentIdType,
-                                        governmentIdNumber = borrower.governmentIdNumber,
-                                        address = borrower.address,
-                                        barangay = borrower.barangay,
-                                        occupation = borrower.occupation,
-                                        notes = borrower.notes,
-                                        idDocumentUri = Uri.fromFile(targetFile).toString(),
-                                        billingAddressDocumentUri = borrower.billingAddressDocumentUri,
-                                        idDocumentFirebasePath = borrower.idDocumentFirebasePath,
-                                        billingAddressFirebasePath = borrower.billingAddressFirebasePath,
-                                    )
+                                    borrowerRepo.cacheDocument(borrowerId, borrower.idDocumentFirebasePath,
+                                        Uri.fromFile(targetFile).toString(), false)
                                 }
                                 else -> {
                                     // Handle download failure silently for background sync
@@ -561,25 +544,8 @@ class BorrowerDetailViewModel @Inject constructor(
                         ).collect { downloadState ->
                             when (downloadState) {
                                 is DownloadState.Success -> {
-                                    borrowerRepo.updateBorrower(
-                                        id = borrowerId,
-                                        name = borrower.name,
-                                        contactNumber = borrower.contactNumber,
-                                        preferredPaymentChannel = borrower.preferredPaymentChannel,
-                                        secondaryContactName = borrower.secondaryContactName,
-                                        secondaryContactNumber = borrower.secondaryContactNumber,
-                                        secondaryContactRelationship = borrower.secondaryContactRelationship,
-                                        governmentIdType = borrower.governmentIdType,
-                                        governmentIdNumber = borrower.governmentIdNumber,
-                                        address = borrower.address,
-                                        barangay = borrower.barangay,
-                                        occupation = borrower.occupation,
-                                        notes = borrower.notes,
-                                        idDocumentUri = borrower.idDocumentUri,
-                                        billingAddressDocumentUri = Uri.fromFile(targetFile).toString(),
-                                        idDocumentFirebasePath = borrower.idDocumentFirebasePath,
-                                        billingAddressFirebasePath = borrower.billingAddressFirebasePath,
-                                    )
+                                    borrowerRepo.cacheDocument(borrowerId, borrower.billingAddressFirebasePath,
+                                        Uri.fromFile(targetFile).toString(), true)
                                 }
                                 else -> {
                                     // Handle download failure silently

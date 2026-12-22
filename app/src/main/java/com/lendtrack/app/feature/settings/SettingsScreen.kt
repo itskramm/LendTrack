@@ -28,6 +28,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
+    val syncMessage by viewModel.syncMessage.collectAsStateWithLifecycle()
     val pendingCount by viewModel.pendingCount.collectAsStateWithLifecycle()
     val requiresAttentionCount by viewModel.requiresAttentionCount.collectAsStateWithLifecycle()
     val lastSyncTime by viewModel.lastSyncTime.collectAsStateWithLifecycle()
@@ -216,13 +217,12 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Sync diagnostics", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Check Logcat (tag: FirebaseSyncManager) for detailed sync logs showing " +
-                        "Firebase connectivity, authentication status, and step-by-step upload progress.",
+                        syncMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        "Tap \"Force Sync Now\" to immediately push all pending changes and see detailed logs.",
+                        "Tap \"Force Sync Now\" to check this account for changes.",
                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.primary,
                     )

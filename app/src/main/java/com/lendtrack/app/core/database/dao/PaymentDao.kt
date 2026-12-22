@@ -3,11 +3,17 @@ package com.lendtrack.app.core.database.dao
 import androidx.room.*
 import com.lendtrack.app.core.database.entities.PaymentAllocationEntity
 import com.lendtrack.app.core.database.entities.PaymentEntity
+import com.lendtrack.app.core.database.entities.FeeAllocationEntity
 import com.lendtrack.app.domain.model.SyncStatus
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PaymentDao {
+    @Insert
+    suspend fun insertFees(rows: List<FeeAllocationEntity>)
+
+    @Query("SELECT * FROM fee_allocations WHERE payment_id = :paymentId")
+    suspend fun fees(paymentId: String): List<FeeAllocationEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPayment(payment: PaymentEntity)

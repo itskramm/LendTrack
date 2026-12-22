@@ -18,9 +18,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
 class LoanRepository @Inject constructor(
     private val db:                      LendTrackDatabase,
     private val loanDao:                 LoanDao,
@@ -199,6 +197,7 @@ class LoanRepository @Inject constructor(
             throw LoanValidationException("Custom frequency days must be positive.")
         }
 
+        db.withTransaction {
         val existing = loanDao.getById(loanId)
             ?: throw LoanValidationException("Loan not found.")
         if (existing.status != LoanStatus.ACTIVE) {
@@ -206,12 +205,17 @@ class LoanRepository @Inject constructor(
         }
 
         // ── Step 4: Payment preservation validation ───────────────────────────
+        // Regeneration cascades to penalties and would reapply fee money as principal.
+        if (latePenaltyDao.getByLoan(loanId).isNotEmpty() ||
+            monthlyInterestChargeDao.getByLoan(loanId).any { it.amountPaid > 0 }) {
+            throw LoanValidationException("Reconcile existing penalties and paid interest before rescheduling.")
+        }
         val allPayments = paymentDao.getByLoan(loanId)
         val validPayments = allPayments.filter { !it.isReversed }
         val totalPaid = validPayments.sumOf { it.amount }
         val newTotalPayable = principal + interestAmount
 
-        if (totalPaid > newTotalPayable + 0.01) {
+        if (totalPaid > newTotalPayable + 0.005) {
             throw LoanValidationException(
                 "Cannot reduce loan below already-paid amount. " +
                 "Total paid: ₱${"%.2f".format(totalPaid)}, " +
@@ -222,7 +226,7 @@ class LoanRepository @Inject constructor(
         val now = LocalDateTime.now()
 
         // ── Step 5: Transaction structure ─────────────────────────────────────
-        db.withTransaction {
+
             // (a) Update loan entity
             val updatedLoan = existing.copy(
                 principal             = principal,
@@ -296,7 +300,7 @@ class LoanRepository @Inject constructor(
                 )
 
                 // Check for overpayment
-                if (result.overpayment > 0.01) {
+                if (result.overpayment > 0.005) {
                     throw LoanValidationException(
                         "After edit, payment ${payment.id} overpays by ₱${"%.2f".format(result.overpayment)}. " +
                         "Reduce principal or increase installments."
@@ -332,6 +336,9 @@ class LoanRepository @Inject constructor(
                 }
                 installmentDao.updateAll(updatedInstallmentEntities)
             }
+
+            if (newTotalPayable - totalPaid <= 0.005 && monthlyInterestChargeDao.getUnpaidTotal(loanId) <= 0.005)
+                loanDao.updateStatus(loanId, LoanStatus.COMPLETED, now.toString())
 
             // ── Step 7: Sync operation and activity log ───────────────────────
             val syncOp = SyncOperationEntity(

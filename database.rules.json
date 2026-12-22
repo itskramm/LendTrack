@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "lendtrack": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "ledgerV8": {
+          ".write": "auth != null && auth.uid === $uid && newData.exists()",
+          "$record": {
+            ".validate": "newData.isString() && newData.val().length <= 1000000"
+          }
+        }
+      }
+    }
+  }
+}

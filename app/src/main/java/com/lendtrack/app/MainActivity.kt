@@ -80,9 +80,11 @@ class MainActivity : ComponentActivity() {
                     when (authState) {
                         is AuthUiState.Loading -> SplashScreen()
 
-                        is AuthUiState.Authenticated -> LendTrackApp(
+                        is AuthUiState.Authenticated -> androidx.compose.runtime.key(
+                            (authState as AuthUiState.Authenticated).user.uid
+                        ) { LendTrackApp(
                             onSignOut = { authViewModel.signOut() }
-                        )
+                        ) }
 
                         is AuthUiState.Unauthenticated,
                         is AuthUiState.Error -> LoginScreen(

@@ -31,3 +31,7 @@ backend/coverage/
 # ── General ───────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+
+# Never commit real borrower exports
+/documents/DEBTORS*.pdf
+.kotlin/

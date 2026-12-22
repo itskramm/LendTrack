@@ -7,6 +7,12 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BorrowerDao {
+    @Query("UPDATE borrowers SET id_document_uri = :uri WHERE id = :id AND id_document_firebase_path = :path")
+    suspend fun cacheId(id: String, path: String, uri: String)
+
+    @Query("UPDATE borrowers SET billing_address_document_uri = :uri WHERE id = :id AND billing_address_firebase_path = :path")
+    suspend fun cacheBilling(id: String, path: String, uri: String)
+
 
     @Query("SELECT * FROM borrowers WHERE is_archived = 0 ORDER BY name ASC")
     fun observeActive(): Flow<List<BorrowerEntity>>

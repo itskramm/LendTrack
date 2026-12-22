@@ -30,7 +30,6 @@ class LendTrackApplication : Application(), Configuration.Provider {
     @Inject lateinit var workerFactory:          HiltWorkerFactory
     @Inject lateinit var syncManager:            FirebaseSyncManager
     @Inject lateinit var notificationScheduler:  DueDateNotificationScheduler
-    @Inject lateinit var database:               com.lendtrack.app.core.database.LendTrackDatabase
     @Inject lateinit var dataStore:              androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
 
     override val workManagerConfiguration: Configuration

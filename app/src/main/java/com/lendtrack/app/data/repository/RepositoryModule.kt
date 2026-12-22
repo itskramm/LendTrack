@@ -7,14 +7,12 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object RepositoryModule {
 
     @Provides
-    @Singleton
     fun provideBorrowerRepository(
         db:             LendTrackDatabase,
         borrowerDao:    BorrowerDao,
@@ -26,7 +24,6 @@ object RepositoryModule {
     ): BorrowerRepository = BorrowerRepository(db, borrowerDao, loanDao, installmentDao, paymentDao, syncDao, syncTrigger)
 
     @Provides
-    @Singleton
     fun provideLoanRepository(
         db:                      LendTrackDatabase,
         loanDao:                 LoanDao,
@@ -39,7 +36,6 @@ object RepositoryModule {
     ): LoanRepository = LoanRepository(db, loanDao, installmentDao, paymentDao, syncDao, monthlyInterestChargeDao, latePenaltyDao, syncTrigger)
 
     @Provides
-    @Singleton
     fun providePaymentRepository(
         db:                       LendTrackDatabase,
         paymentDao:               PaymentDao,

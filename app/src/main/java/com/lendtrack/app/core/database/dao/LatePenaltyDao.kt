@@ -51,12 +51,14 @@ interface LatePenaltyDao {
     @Query("""
         SELECT COALESCE(SUM(amount - amount_paid), 0.0)
         FROM late_penalties
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE')
     """)
     fun observeTotalUnpaid(): Flow<Double>
 
     @Query("""
         SELECT COALESCE(SUM(amount - amount_paid), 0.0)
         FROM late_penalties
+        WHERE loan_id IN (SELECT id FROM loans WHERE status = 'ACTIVE')
     """)
     suspend fun getTotalUnpaid(): Double
 

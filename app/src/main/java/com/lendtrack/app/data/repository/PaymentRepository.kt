@@ -19,9 +19,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
 class PaymentRepository @Inject constructor(
     private val db:                       LendTrackDatabase,
     private val paymentDao:               PaymentDao,
@@ -68,7 +66,7 @@ class PaymentRepository @Inject constructor(
         val loan = loanDao.getById(loanId)
             ?: throw PaymentValidationException("Loan not found.")
 
-        if (paymentAmount <= 0)
+        if (!validAmount(paymentAmount))
             throw PaymentValidationException("Payment amount must be greater than zero.")
 
         // Get all unpaid items
@@ -138,6 +136,7 @@ class PaymentRepository @Inject constructor(
             val domainInstallments = installments.filter { it.remaining > 0 }
             val result = LoanCalculator.applyPayment("preview", remaining, domainInstallments)
             
+            remaining = result.overpayment
             result.allocations.forEach { alloc ->
                 val inst = domainInstallments.first { it.id == alloc.installmentId }
                 installmentItems.add(
@@ -190,16 +189,18 @@ class PaymentRepository @Inject constructor(
         notes:           String = "",
         idempotencyKey:  String = UUID.randomUUID().toString(),
     ): String {
+        val savedId = db.withTransaction {
         // Idempotency guard
         val existing = paymentDao.getByIdempotencyKey(idempotencyKey)
-        if (existing != null) return existing.id
+        if (existing != null) return@withTransaction existing.id
 
         // Validate
-        if (amount <= 0)
+        if (!validAmount(amount))
             throw PaymentValidationException("Payment amount must be greater than zero.")
 
         val loan = loanDao.getById(loanId)
             ?: throw PaymentValidationException("Loan not found.")
+        if (loan.borrowerId != borrowerId) throw PaymentValidationException("Borrower does not match this loan.")
         if (loan.status != LoanStatus.ACTIVE)
             throw PaymentValidationException("Cannot record a payment on a ${loan.status.name.lowercase()} loan.")
 
@@ -234,11 +235,14 @@ class PaymentRepository @Inject constructor(
         val updatedPenalties = mutableListOf<LatePenalty>()
         val updatedCharges = mutableListOf<MonthlyInterestCharge>()
         var updatedInstallments = domainInstallments
+        val fees = mutableListOf<FeeAllocationEntity>()
+        val allocations = mutableListOf<PaymentAllocationEntity>()
 
         // 1. Apply to penalties first (oldest first)
         for (penalty in penalties) {
             if (remaining <= 0.005) break
             val allocatedAmount = minOf(remaining, penalty.remaining)
+            fees += FeeAllocationEntity(paymentId, "penalty", penalty.id, allocatedAmount)
             val newAmountPaid = penalty.amountPaid + allocatedAmount
             val isPaid = newAmountPaid >= penalty.amount - 0.005
             
@@ -255,6 +259,7 @@ class PaymentRepository @Inject constructor(
         for (charge in charges) {
             if (remaining <= 0.005) break
             val allocatedAmount = minOf(remaining, charge.remaining)
+            fees += FeeAllocationEntity(paymentId, "charge", charge.id, allocatedAmount)
             val newAmountPaid = charge.amountPaid + allocatedAmount
             val isPaid = newAmountPaid >= charge.amount - 0.005
             
@@ -271,6 +276,9 @@ class PaymentRepository @Inject constructor(
         if (remaining > 0.005) {
             val allocationResult = LoanCalculator.applyPayment(paymentId, remaining, domainInstallments)
             updatedInstallments = allocationResult.updatedInstallments
+            allocations += allocationResult.allocations.map {
+                PaymentAllocationEntity(it.id, paymentId, it.installmentId, it.allocatedAmount, now)
+            }
         }
 
         // Build entities
@@ -305,9 +313,9 @@ class PaymentRepository @Inject constructor(
         }
 
         // Check if loan is now fully paid
-        val newBalance = updatedInstallments.sumOf { it.remaining } +
-                        updatedPenalties.sumOf { it.remaining } +
-                        updatedCharges.sumOf { it.remaining }
+        val newBalance = totalRemaining - amount
+        if (kotlin.math.abs(fees.sumOf { it.amount } + allocations.sumOf { it.allocatedAmount } - amount) > 0.005)
+            throw PaymentValidationException("Allocation total does not match payment.")
         val loanCompleted = newBalance <= 0.005
 
         val syncOp = SyncOperationEntity(
@@ -328,8 +336,9 @@ class PaymentRepository @Inject constructor(
         )
 
         // Atomic write
-        db.withTransaction {
             paymentDao.insertPayment(paymentEntity)
+            paymentDao.insertFees(fees)
+            paymentDao.insertAllocations(allocations)
             
             if (penaltyEntities.isNotEmpty()) {
                 latePenaltyDao.updateAll(penaltyEntities)
@@ -354,10 +363,11 @@ class PaymentRepository @Inject constructor(
             }
             syncDao.insertOperation(syncOp)
             syncDao.insertActivity(activity)
+            paymentId
         }
 
         syncTrigger.onLocalWrite()
-        return paymentId
+        return savedId
     }
 
     /**
@@ -370,20 +380,9 @@ class PaymentRepository @Inject constructor(
         if (reason.isBlank())
             throw PaymentValidationException("A reason is required to reverse a payment.")
 
-        val payment = paymentDao.getById(paymentId)
-            ?: throw PaymentValidationException("Payment not found.")
-        if (payment.isReversed)
-            throw PaymentValidationException("This payment has already been reversed.")
-
-        val now = LocalDateTime.now()
-
-        // Restore installment amounts
-        val allocations = paymentDao.getAllocations(paymentId)
-        allocations.forEach { alloc ->
-            val inst = installmentDao.getById(alloc.installmentId) ?: return@forEach
-            installmentDao.update(inst.copy(amountPaid = maxOf(0.0, inst.amountPaid - alloc.allocatedAmount)))
-        }
-
+        db.withTransaction {
+            val payment = restorePayment(paymentId)
+            val now = LocalDateTime.now()
         // Mark payment reversed
         paymentDao.updatePayment(payment.copy(isReversed = true, reversalReason = reason))
 
@@ -412,6 +411,7 @@ class PaymentRepository @Inject constructor(
 
         syncDao.insertOperation(syncOp)
         syncDao.insertActivity(activity)
+        }
         syncTrigger.onLocalWrite()
     }
 
@@ -423,21 +423,9 @@ class PaymentRepository @Inject constructor(
         if (reason.isBlank())
             throw PaymentValidationException("A reason is required to delete a payment.")
 
-        val payment = paymentDao.getById(paymentId)
-            ?: throw PaymentValidationException("Payment not found.")
-        if (payment.isReversed)
-            throw PaymentValidationException("Cannot delete a reversed payment. Delete the original payment instead.")
-
-        val now = LocalDateTime.now()
-
-        // Restore installment amounts and delete payment in transaction
         db.withTransaction {
-            val allocations = paymentDao.getAllocations(paymentId)
-            allocations.forEach { alloc ->
-                val inst = installmentDao.getById(alloc.installmentId) ?: return@forEach
-                installmentDao.update(inst.copy(amountPaid = maxOf(0.0, inst.amountPaid - alloc.allocatedAmount)))
-            }
-
+            val payment = restorePayment(paymentId)
+            val now = LocalDateTime.now()
             // Re-activate loan if it was completed
             val loan = loanDao.getById(payment.loanId)
             if (loan?.status == LoanStatus.COMPLETED) {
@@ -470,6 +458,43 @@ class PaymentRepository @Inject constructor(
         }
 
         syncTrigger.onLocalWrite()
+    }
+
+    private fun validAmount(value: Double) = value.isFinite() && value > 0 &&
+        java.math.BigDecimal.valueOf(value).stripTrailingZeros().scale() <= 2
+
+    // All checks and updates run inside the caller's transaction.
+    private suspend fun restorePayment(id: String): PaymentEntity {
+        fun inconsistent(): Nothing = throw PaymentValidationException(
+            "Payment history is incomplete. Reconcile this loan before changing the payment.")
+        val payment = paymentDao.getById(id) ?: inconsistent()
+        if (payment.isReversed) throw PaymentValidationException("Already reversed.")
+        val fees = paymentDao.fees(id)
+        val parts = paymentDao.getAllocations(id)
+        if (kotlin.math.abs(payment.amount - fees.sumOf { it.amount } -
+                parts.sumOf { it.allocatedAmount }) > 0.005) inconsistent()
+        fun subtract(loan: String, paid: Double, amount: Double): Double {
+            if (loan != payment.loanId || amount <= 0 || paid + 0.005 < amount) inconsistent()
+            return maxOf(0.0, paid - amount)
+        }
+        for (part in parts) {
+            val row = installmentDao.getById(part.installmentId) ?: inconsistent()
+            installmentDao.update(row.copy(amountPaid = subtract(row.loanId, row.amountPaid, part.allocatedAmount)))
+        }
+        for (fee in fees) when (fee.kind) {
+            "charge" -> {
+                val row = monthlyInterestChargeDao.getById(fee.targetId) ?: inconsistent()
+                monthlyInterestChargeDao.update(row.copy(isPaid = false,
+                    amountPaid = subtract(row.loanId, row.amountPaid, fee.amount)))
+            }
+            "penalty" -> {
+                val row = latePenaltyDao.getById(fee.targetId) ?: inconsistent()
+                latePenaltyDao.update(row.copy(isPaid = false,
+                    amountPaid = subtract(row.loanId, row.amountPaid, fee.amount)))
+            }
+            else -> inconsistent()
+        }
+        return payment
     }
 
     // ── Mappers ───────────────────────────────────────────────────────────────

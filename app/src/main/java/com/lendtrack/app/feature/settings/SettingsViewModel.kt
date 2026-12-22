@@ -7,7 +7,6 @@ import com.lendtrack.app.core.database.dao.SyncDao
 import com.lendtrack.app.core.preferences.ThemePreferences
 import com.lendtrack.app.core.sync.FirebaseSyncManager
 import com.lendtrack.app.core.sync.NetworkMonitor
-import com.lendtrack.app.core.sync.SyncPreferences
 import com.lendtrack.app.domain.model.SyncStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,7 +18,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val syncDao:        SyncDao,
-    private val prefs:          SyncPreferences,
+
     private val themePreferences: ThemePreferences,
     private val networkMonitor: NetworkMonitor,
     private val syncManager:    FirebaseSyncManager,
@@ -36,8 +35,8 @@ class SettingsViewModel @Inject constructor(
         .observeRequiresAttentionCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val lastSyncTime: StateFlow<String?> = prefs.lastSyncAt
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val lastSyncTime = syncManager.lastSync
+    val syncMessage = syncManager.message
 
     val themeMode: StateFlow<ThemePreferences.ThemeMode> = themePreferences.themeMode
         .stateIn(
@@ -62,14 +61,14 @@ class SettingsViewModel @Inject constructor(
      */
     val syncStatus: StateFlow<SyncStatus> = combine(
         pendingCount,
-        requiresAttentionCount,
-    ) { pending, attention ->
+        requiresAttentionCount, syncManager.status,
+    ) { pending, attention, remote ->
         when {
-            attention > 0 -> SyncStatus.REQUIRES_ATTENTION
+            attention > 0 || remote == SyncStatus.REQUIRES_ATTENTION -> SyncStatus.REQUIRES_ATTENTION
             pending   > 0 -> SyncStatus.PENDING
-            else          -> SyncStatus.SYNCED
+            else          -> remote
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus.SYNCED)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus.PENDING)
 
     fun syncNow() {
         viewModelScope.launch {

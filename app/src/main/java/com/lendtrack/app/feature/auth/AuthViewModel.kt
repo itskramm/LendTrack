@@ -29,7 +29,18 @@ class AuthViewModel @Inject constructor() : ViewModel() {
     private val _state = MutableStateFlow<AuthUiState>(AuthUiState.Loading)
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
+    private val listener = FirebaseAuth.AuthStateListener {
+        if (it.currentUser == null && _state.value is AuthUiState.Authenticated)
+            _state.value = AuthUiState.Unauthenticated
+    }
+
+    override fun onCleared() {
+        auth?.removeAuthStateListener(listener)
+        super.onCleared()
+    }
+
     init {
+        auth?.addAuthStateListener(listener)
         // Resolve immediately — no async check needed; currentUser is cached
         val user = auth?.currentUser
         _state.value = if (user != null) AuthUiState.Authenticated(user)

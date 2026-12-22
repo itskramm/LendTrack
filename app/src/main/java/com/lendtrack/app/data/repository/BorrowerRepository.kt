@@ -13,9 +13,7 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDateTime
 import java.util.UUID
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
 class BorrowerRepository @Inject constructor(
     private val db:             LendTrackDatabase,
     private val borrowerDao:    BorrowerDao,
@@ -26,6 +24,10 @@ class BorrowerRepository @Inject constructor(
     private val syncTrigger:    SyncTrigger,
 ) {
     // ── Observation ───────────────────────────────────────────────────────────
+
+    suspend fun cacheDocument(id: String, path: String, uri: String, billing: Boolean) {
+        if (billing) borrowerDao.cacheBilling(id, path, uri) else borrowerDao.cacheId(id, path, uri)
+    }
 
     fun observeActiveBorrowers(): Flow<List<Borrower>> =
         borrowerDao.observeActive().map { it.map { e -> e.toDomain() } }

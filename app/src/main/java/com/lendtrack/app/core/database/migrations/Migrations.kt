@@ -203,3 +203,12 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("ALTER TABLE borrowers ADD COLUMN billing_address_firebase_path TEXT DEFAULT NULL")
     }
 }
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE fee_allocations (
+            payment_id TEXT NOT NULL, kind TEXT NOT NULL, target_id TEXT NOT NULL,
+            amount REAL NOT NULL, PRIMARY KEY(payment_id,kind,target_id),
+            FOREIGN KEY(payment_id) REFERENCES payments(id) ON DELETE CASCADE)""")
+    }
+}

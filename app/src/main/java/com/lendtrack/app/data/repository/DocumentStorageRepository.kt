@@ -52,7 +52,7 @@ class DocumentStorageRepository @Inject constructor(
             return@callbackFlow
         }
 
-        val file = File(localUri)
+        val file = File(Uri.parse(localUri).path ?: localUri)
         if (!file.exists()) {
             trySend(UploadState.Failed("Local file not found: $localUri"))
             close()

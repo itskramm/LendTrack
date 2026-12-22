@@ -13,13 +13,14 @@ import com.lendtrack.app.core.database.entities.*
         InstallmentEntity::class,
         PaymentEntity::class,
         PaymentAllocationEntity::class,
+        FeeAllocationEntity::class,
         LoanAdjustmentEntity::class,
         SyncOperationEntity::class,
         ActivityLogEntity::class,
         MonthlyInterestChargeEntity::class,
         LatePenaltyEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,    // schema exported to app/schemas/ for migration review
 )
 @TypeConverters(Converters::class)
