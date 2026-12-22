@@ -15,12 +15,25 @@ import javax.inject.Inject
 sealed class AuthUiState {
     data object Loading                            : AuthUiState()
     data object Unauthenticated                    : AuthUiState()
+    data class ConfirmLedger(val user: FirebaseUser) : AuthUiState()
     data class  Authenticated(val user: FirebaseUser) : AuthUiState()
     data class  Error(val message: String)         : AuthUiState()
 }
 
 @HiltViewModel
-class AuthViewModel @Inject constructor() : ViewModel() {
+class AuthViewModel @Inject constructor(
+    private val accounts: com.lendtrack.app.core.database.AccountDatabases
+) : ViewModel() {
+    private fun signedIn(user: FirebaseUser): AuthUiState =
+        if (accounts.needsConfirmation(user.uid)) AuthUiState.ConfirmLedger(user)
+        else AuthUiState.Authenticated(user)
+
+    fun confirmLedger() {
+        val user = auth?.currentUser ?: return signOut()
+        accounts.confirm(user.uid)
+        _state.value = signedIn(user)
+    }
+
 
     private val auth: FirebaseAuth? by lazy {
         runCatching { FirebaseAuth.getInstance() }.getOrNull()
@@ -43,7 +56,7 @@ class AuthViewModel @Inject constructor() : ViewModel() {
         auth?.addAuthStateListener(listener)
         // Resolve immediately — no async check needed; currentUser is cached
         val user = auth?.currentUser
-        _state.value = if (user != null) AuthUiState.Authenticated(user)
+        _state.value = if (user != null) signedIn(user)
                        else AuthUiState.Unauthenticated
     }
 
@@ -61,7 +74,7 @@ class AuthViewModel @Inject constructor() : ViewModel() {
             try {
                 val result = firebaseAuth.signInWithEmailAndPassword(email.trim(), password).await()
                 val user   = result.user ?: throw Exception("Sign-in failed — no user returned.")
-                _state.value = AuthUiState.Authenticated(user)
+                _state.value = signedIn(user)
             } catch (e: Exception) {
                 _state.value = AuthUiState.Error(friendlyError(e.message))
             }

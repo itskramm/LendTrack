@@ -16,6 +16,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 @Module
 @InstallIn(SingletonComponent::class)
 object SyncModule {
+    @Provides
+    fun provideSyncTrigger(manager: FirebaseSyncManager): SyncTrigger = SyncTrigger(manager::onLocalWrite)
 
     @Provides
     @Singleton

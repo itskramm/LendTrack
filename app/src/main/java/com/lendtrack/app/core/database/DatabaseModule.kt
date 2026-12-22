@@ -50,7 +50,17 @@ class AccountDatabases @javax.inject.Inject constructor(
         }
     }
 
-    fun current() = forAccount(auth.currentUser?.uid)
+    val confirmed = kotlinx.coroutines.flow.MutableStateFlow(owners.getBoolean("confirmed", false))
+
+    fun needsConfirmation(uid: String) = !confirmed.value && uid == owners.getString("legacy", null)
+
+    fun confirm(uid: String) {
+        check(uid == auth.currentUser?.uid && needsConfirmation(uid))
+        check(owners.edit().putBoolean("confirmed", true).commit())
+        confirmed.value = true
+    }
+
+    fun current() = forAccount(auth.currentUser?.uid?.takeUnless { needsConfirmation(it) })
 
     @Synchronized
     fun forAccount(uid: String?): LendTrackDatabase = open.getOrPut(uid.orEmpty()) {

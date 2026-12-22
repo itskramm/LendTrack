@@ -1,3 +1,5 @@
+> For same-account sync, migration, and testing see [Account sync](ACCOUNT_SYNC.md). This supersedes the earlier sync roadmap below.
+
 # LendTrack
 
 **Native Android tablet application for managing borrowers, loans, and payment collections.**

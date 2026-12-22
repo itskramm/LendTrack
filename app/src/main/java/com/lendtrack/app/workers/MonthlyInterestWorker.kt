@@ -82,7 +82,7 @@ class MonthlyInterestWorker @AssistedInject constructor(
                 }
 
                 // Create new monthly charge
-                val chargeId = UUID.randomUUID().toString()
+                val chargeId = "monthly-${loan.id}-$yearMonth"
                 val charge = MonthlyInterestChargeEntity(
                     id = chargeId,
                     loanId = loan.id,
@@ -90,7 +90,7 @@ class MonthlyInterestWorker @AssistedInject constructor(
                     amount = loan.monthlyInterestAmount,
                     chargeDate = today,
                     isPaid = false,
-                    createdAt = now,
+                    createdAt = today.atStartOfDay(),
                     syncStatus = SyncStatus.PENDING,
                 )
 
@@ -104,10 +104,17 @@ class MonthlyInterestWorker @AssistedInject constructor(
                 )
 
                 // Insert in transaction
-                db.withTransaction {
+                val inserted = db.withTransaction {
+                    val current = loanDao.getById(loan.id)
+                    if (current == null || current.status != LoanStatus.ACTIVE ||
+                        current.monthlyInterestAmount != charge.amount ||
+                        monthlyChargeDao.getChargeForMonth(loan.id, yearMonth) != null)
+                        return@withTransaction false
                     monthlyChargeDao.insert(charge)
                     syncDao.insertOperation(syncOp)
+                    true
                 }
+                if (!inserted) continue
 
                 chargesCreated++
                 Log.i(TAG, "Created monthly charge for loan ${loan.id}: ₱${"%.2f".format(loan.monthlyInterestAmount)}")

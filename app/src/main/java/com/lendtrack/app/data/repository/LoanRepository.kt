@@ -86,6 +86,10 @@ class LoanRepository @Inject constructor(
         latePenaltyGraceDays:  Int = 0,
         notes:                 String = "",
     ): String {
+        if (listOf(principal, interestAmount, monthlyInterestAmount, latePenaltyAmount).any {
+                !it.isFinite() || it < 0 || java.math.BigDecimal.valueOf(it).stripTrailingZeros().scale() > 2
+            } || latePenaltyGraceDays < 0)
+            throw LoanValidationException("Use nonnegative amounts with at most two decimal places and a valid grace period.")
         if (principal <= 0)            throw LoanValidationException("Principal must be a positive amount.")
         if (interestAmount < 0)        throw LoanValidationException("Interest amount cannot be negative.")
         if (numberOfInstallments <= 0) throw LoanValidationException("Number of installments must be at least 1.")
@@ -189,6 +193,10 @@ class LoanRepository @Inject constructor(
         notes:                 String = "",
     ) {
         // ── Step 3: Input validation ──────────────────────────────────────────
+        if (listOf(principal, interestAmount, monthlyInterestAmount, latePenaltyAmount).any {
+                !it.isFinite() || it < 0 || java.math.BigDecimal.valueOf(it).stripTrailingZeros().scale() > 2
+            } || latePenaltyGraceDays < 0)
+            throw LoanValidationException("Use nonnegative amounts with at most two decimal places and a valid grace period.")
         if (principal <= 0)            throw LoanValidationException("Principal must be a positive amount.")
         if (interestAmount < 0)        throw LoanValidationException("Interest amount cannot be negative.")
         if (numberOfInstallments <= 0) throw LoanValidationException("Number of installments must be at least 1.")

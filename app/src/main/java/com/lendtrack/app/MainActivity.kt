@@ -80,6 +80,28 @@ class MainActivity : ComponentActivity() {
                     when (authState) {
                         is AuthUiState.Loading -> SplashScreen()
 
+                        is AuthUiState.ConfirmLedger -> androidx.compose.material3.AlertDialog(
+                            onDismissRequest = authViewModel::signOut,
+                            title = { androidx.compose.material3.Text("Check your existing ledger") },
+                            text = {
+                                val email = (authState as AuthUiState.ConfirmLedger).user.email
+                                androidx.compose.material3.Text(
+                                    "Only continue if all existing records on this device belong to $email. " +
+                                    "Continuing will sync them to this Firebase account on other devices."
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = authViewModel::confirmLedger) {
+                                    androidx.compose.material3.Text("Link my records")
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = authViewModel::signOut) {
+                                    androidx.compose.material3.Text("Sign out")
+                                }
+                            }
+                        )
+
                         is AuthUiState.Authenticated -> androidx.compose.runtime.key(
                             (authState as AuthUiState.Authenticated).user.uid
                         ) { LendTrackApp(

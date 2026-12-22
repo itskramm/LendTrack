@@ -19,4 +19,4 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: python3 tools/check_ledger.py
-      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest

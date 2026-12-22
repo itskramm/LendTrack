@@ -26,8 +26,7 @@ class DashboardViewModel @Inject constructor(
     private val paymentRepo:    PaymentRepository,
     private val syncDao:        SyncDao,
     private val networkMonitor: NetworkMonitor,
-    private val monthlyInterestChargeDao: MonthlyInterestChargeDao,
-    private val latePenaltyDao: LatePenaltyDao,
+    private val syncManager: com.lendtrack.app.core.sync.FirebaseSyncManager,
     private val themePreferences: ThemePreferences,
 ) : ViewModel() {
 
@@ -48,17 +47,16 @@ class DashboardViewModel @Inject constructor(
 
     val requiresAttentionCount: StateFlow<Int> = syncDao
         .observeRequiresAttentionCount()
+        .combine(syncManager.status) { count, status ->
+            if (status == com.lendtrack.app.domain.model.SyncStatus.REQUIRES_ATTENTION) maxOf(count, 1) else count
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     // ── Stats ─────────────────────────────────────────────────────────────────
 
-    val totalOutstanding: StateFlow<Double> = combine(
-        loanRepo.observeTotalOutstanding(),
-        monthlyInterestChargeDao.observeTotalUnpaid(),
-        latePenaltyDao.observeTotalUnpaid(),
-    ) { installments, monthlyCharges, penalties ->
-        installments + monthlyCharges + penalties
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0.0)
+    val totalOutstanding: StateFlow<Double> = loanRepo.observeTotals()
+        .map { rows -> rows.values.sumOf { it.outstanding } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0.0)
 
     val collectedThisMonth: StateFlow<Double> = paymentRepo
         .observeCollectedThisMonth(monthStr)

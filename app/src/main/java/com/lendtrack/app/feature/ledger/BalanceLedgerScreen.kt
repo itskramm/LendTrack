@@ -147,10 +147,6 @@ fun BalanceLedgerScreen(
                                 expandedLoan.value = null
                             } else {
                                 expandedLoan.value = ls.loan.id
-                                // Lazy-load installments when expanding
-                                if (!expandedInstallments.containsKey(ls.loan.id)) {
-                                    // trigger load via side-effect
-                                }
                             }
                         },
                         onDelete     = { loanToDelete = ls },
@@ -161,9 +157,7 @@ fun BalanceLedgerScreen(
             // Load installments for expanded row
             LaunchedEffect(expandedLoan.value) {
                 val id = expandedLoan.value ?: return@LaunchedEffect
-                if (!expandedInstallments.containsKey(id)) {
-                    expandedInstallments[id] = viewModel.getInstallmentsForLoan(id)
-                }
+                viewModel.observeInstallments(id).collect { expandedInstallments[id] = it }
             }
 
             // Transaction history

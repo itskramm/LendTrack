@@ -52,13 +52,7 @@ class SettingsViewModel @Inject constructor(
             initialValue = false
         )
 
-    /**
-     * Derives overall sync status from the pending/attention counts.
-     * - Any REQUIRES_ATTENTION → REQUIRES_ATTENTION (needs user to check)
-     * - Any PENDING            → PENDING
-     * - Online + 0 pending     → SYNCED
-     * - Offline + 0 pending    → SYNCED (everything already uploaded)
-     */
+    // A clear outbox alone cannot establish that the latest remote data was received.
     val syncStatus: StateFlow<SyncStatus> = combine(
         pendingCount,
         requiresAttentionCount, syncManager.status,

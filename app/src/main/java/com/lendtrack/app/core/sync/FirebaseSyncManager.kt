@@ -43,7 +43,10 @@ class FirebaseSyncManager @Inject constructor(
                 synced.value = null
                 state.value = SyncStatus.PENDING
                 detail.value = "Waiting for Firebase."
-                if (uid != null) watch(uid)
+                if (uid != null) {
+                    if (accounts.needsConfirmation(uid)) accounts.confirmed.first { it }
+                    watch(uid)
+                }
             }
         }
     }
@@ -116,7 +119,8 @@ class FirebaseSyncManager @Inject constructor(
         val (base, local) = db.withTransaction {
             val store = LedgerStore(db.openHelper.writableDatabase)
             val base = store.baseline()
-            if (legacy != null && base.isEmpty() && !legacy.hasChild("ledgerV8") && db.syncDao().getRetryableOperations().none { it.operationType.name.startsWith("DELETE_") }) {
+            if (legacy != null && base.isEmpty() && !legacy.hasChild("ledgerV8") &&
+                db.syncDao().getRetryableOperations().none { it.operationType.name.startsWith("DELETE_") }) {
                 store.importLegacy(legacy)
             }
             base to store.snapshot()

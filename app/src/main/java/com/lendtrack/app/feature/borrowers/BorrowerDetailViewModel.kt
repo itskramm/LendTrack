@@ -498,8 +498,7 @@ class BorrowerDetailViewModel @Inject constructor(
      */
     private fun downloadMissingDocuments() {
         viewModelScope.launch {
-            borrowerFlow.take(1).collect { borrower ->
-                if (borrower == null) return@collect
+            borrowerFlow.filterNotNull().take(1).collect { borrower ->
                 
                 // Download ID document if Firebase path exists but local URI doesn't
                 if (borrower.idDocumentFirebasePath != null && borrower.idDocumentUri == null) {

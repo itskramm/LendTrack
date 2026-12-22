@@ -44,7 +44,8 @@ internal class LedgerStore(private val sql: SupportSQLiteDatabase) {
             sql.query("SELECT * FROM $table ORDER BY $order").use { c ->
                 while (c.moveToNext()) {
                     val row = JSONObject()
-                    for ((i, name) in c.columnNames.withIndex()) {
+                    for (name in columns.getValue(table).sorted()) {
+                        val i = c.getColumnIndexOrThrow(name)
                         if (name in local || c.isNull(i)) continue
                         when (c.getType(i)) {
                             Cursor.FIELD_TYPE_INTEGER -> row.put(name, c.getLong(i))
@@ -81,6 +82,8 @@ internal class LedgerStore(private val sql: SupportSQLiteDatabase) {
         if (!event) sql.query("SELECT * FROM borrowers WHERE id=?", arrayOf(id)).use { c ->
             if (c.moveToFirst()) for (field in local.filter { it.endsWith("_uri") }) {
                 old.put(field, c.getString(c.getColumnIndexOrThrow(field)))
+                val path = field.removeSuffix("_uri") + "_firebase_path"
+                old.put(path, c.getString(c.getColumnIndexOrThrow(path)))
             }
         }
         sql.delete(root, "id=?", arrayOf(id))
@@ -101,7 +104,8 @@ internal class LedgerStore(private val sql: SupportSQLiteDatabase) {
                 if (table == "borrowers") {
                     for (field in local.filter { it.endsWith("_uri") }) {
                         val path = field.removeSuffix("_uri") + "_firebase_path"
-                        if (row.isNull(path)) values.put(field, old.getAsString(field))
+                        if (row.optString(path, "") == old.getAsString(path).orEmpty())
+                            values.put(field, old.getAsString(field))
                     }
                 }
                 check(sql.insert(table, SQLiteDatabase.CONFLICT_ABORT, values) != -1L)

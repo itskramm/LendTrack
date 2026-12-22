@@ -63,8 +63,7 @@ class LedgerViewModel @Inject constructor(
 
     fun onSearch(query: String) { _query.value = query }
 
-    suspend fun getInstallmentsForLoan(loanId: String) =
-        loanRepo.observeInstallments(loanId).first()
+    fun observeInstallments(loanId: String) = loanRepo.observeInstallments(loanId)
 
     suspend fun deleteLoan(loanId: String, reason: String): Result<Unit> {
         return try {

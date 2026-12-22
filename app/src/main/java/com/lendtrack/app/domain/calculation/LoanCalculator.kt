@@ -13,8 +13,8 @@ import kotlin.math.roundToLong
  * Each installment = total payable / number of installments
  *
  * NOTE: All monetary values are rounded to two decimal places using
- * half-up rounding. The last installment absorbs any residual rounding
- * difference to ensure the sum of all installments equals totalPayable exactly.
+ * half-up rounding. Extra centavos are distributed among the earliest
+ * installments to keep every amount positive and preserve the exact total.
  */
 object LoanCalculator {
 
@@ -39,22 +39,21 @@ object LoanCalculator {
             customFrequencyDays else paymentFrequency.days
         require(frequencyDays > 0) { "Frequency days must be positive." }
 
-        val totalPayable = principal + interestAmount
-        val baseInstallmentAmount = round2(totalPayable / numberOfInstallments)
+        val cents = java.math.BigDecimal.valueOf(principal)
+            .add(java.math.BigDecimal.valueOf(interestAmount)).movePointRight(2)
+            .setScale(0, java.math.RoundingMode.HALF_UP).longValueExact()
+        require(cents >= numberOfInstallments) { "Each installment must be at least one centavo." }
+        val base = cents / numberOfInstallments
+        val extra = cents % numberOfInstallments
 
         return List(numberOfInstallments) { idx ->
-            val amount = if (idx == numberOfInstallments - 1) {
-                // Last installment absorbs rounding residual
-                round2(totalPayable - baseInstallmentAmount * (numberOfInstallments - 1))
-            } else {
-                baseInstallmentAmount
-            }
+            val amount = (base + if (idx < extra) 1L else 0L) / 100.0
 
             Installment(
                 id = UUID.randomUUID().toString(),
                 loanId = loanId,
                 installmentNumber = idx + 1,
-                dueDate = firstDueDate.plusDays((idx * frequencyDays).toLong()),
+                dueDate = firstDueDate.plusDays(idx.toLong() * frequencyDays),
                 amount  = amount,
                 amountPaid = 0.0,
                 syncStatus = SyncStatus.PENDING,

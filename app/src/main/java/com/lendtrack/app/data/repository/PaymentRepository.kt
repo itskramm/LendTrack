@@ -62,12 +62,14 @@ class PaymentRepository @Inject constructor(
     suspend fun previewPaymentAllocation(
         loanId:        String,
         paymentAmount: Double,
-    ): PaymentPreview {
+    ): PaymentPreview = db.withTransaction {
         val loan = loanDao.getById(loanId)
             ?: throw PaymentValidationException("Loan not found.")
 
+        if (loan.status != LoanStatus.ACTIVE)
+            throw PaymentValidationException("Select an active loan.")
         if (!validAmount(paymentAmount))
-            throw PaymentValidationException("Payment amount must be greater than zero.")
+            throw PaymentValidationException("Enter a positive payment with at most two decimal places.")
 
         // Get all unpaid items
         val penalties = latePenaltyDao.getByLoan(loanId)
@@ -151,7 +153,7 @@ class PaymentRepository @Inject constructor(
             }
         }
 
-        return PaymentPreview(
+        PaymentPreview(
             loanId           = loanId,
             paymentAmount    = paymentAmount,
             totalRemaining   = totalRemaining,
@@ -192,11 +194,18 @@ class PaymentRepository @Inject constructor(
         val savedId = db.withTransaction {
             // Idempotency guard
             val existing = paymentDao.getByIdempotencyKey(idempotencyKey)
-            if (existing != null) return@withTransaction existing.id
+            if (existing != null) {
+                if (existing.loanId != loanId || existing.borrowerId != borrowerId ||
+                    existing.amount != amount || existing.paymentDate != paymentDate ||
+                    existing.paymentMethod != paymentMethod || existing.referenceNumber != referenceNumber.trim() ||
+                    existing.notes != notes.trim() || existing.isReversed)
+                    throw PaymentValidationException("This payment reference was already used.")
+                return@withTransaction existing.id
+            }
 
             // Validate
             if (!validAmount(amount))
-                throw PaymentValidationException("Payment amount must be greater than zero.")
+                throw PaymentValidationException("Enter a positive payment with at most two decimal places.")
 
             val loan = loanDao.getById(loanId)
                 ?: throw PaymentValidationException("Loan not found.")
@@ -469,8 +478,21 @@ class PaymentRepository @Inject constructor(
             "Payment history is incomplete. Reconcile this loan before changing the payment.")
         val payment = paymentDao.getById(id) ?: inconsistent()
         if (payment.isReversed) throw PaymentValidationException("Already reversed.")
-        val fees = paymentDao.fees(id)
-        val parts = paymentDao.getAllocations(id)
+        val fees = paymentDao.fees(id).toMutableList()
+        val parts = paymentDao.getAllocations(id).toMutableList()
+        // A single historical payment is unambiguous only if its entire amount
+        // matches all paid rows and there are no other payments (even reversed).
+        if (parts.isEmpty() && fees.isEmpty() && paymentDao.getByLoan(payment.loanId).size == 1) {
+            for (row in installmentDao.getByLoan(payment.loanId)) if (row.amountPaid > 0)
+                parts += PaymentAllocationEntity(UUID.randomUUID().toString(), id, row.id,
+                    row.amountPaid, payment.createdAt)
+            for (row in latePenaltyDao.getByLoan(payment.loanId)) if (row.amountPaid > 0)
+                fees += FeeAllocationEntity(id, "penalty", row.id, row.amountPaid)
+            for (row in monthlyInterestChargeDao.getByLoan(payment.loanId)) if (row.amountPaid > 0)
+                fees += FeeAllocationEntity(id, "charge", row.id, row.amountPaid)
+            paymentDao.insertFees(fees)
+            paymentDao.insertAllocations(parts)
+        }
         if (kotlin.math.abs(payment.amount - fees.sumOf { it.amount } -
                 parts.sumOf { it.allocatedAmount }) > 0.005) inconsistent()
         fun subtract(loan: String, paid: Double, amount: Double): Double {

@@ -98,7 +98,7 @@ class LatePenaltyWorker @AssistedInject constructor(
                 }
 
                 // Apply penalty
-                val penaltyId = UUID.randomUUID().toString()
+                val penaltyId = "late-${installment.id}"
                 val penalty = LatePenaltyEntity(
                     id = penaltyId,
                     loanId = loan.id,
@@ -108,7 +108,7 @@ class LatePenaltyWorker @AssistedInject constructor(
                     penaltyDate = today,
                     reason = "Overdue payment - $daysOverdue days late",
                     isPaid = false,
-                    createdAt = now,
+                    createdAt = today.atStartOfDay(),
                     syncStatus = SyncStatus.PENDING,
                 )
 
@@ -122,10 +122,20 @@ class LatePenaltyWorker @AssistedInject constructor(
                 )
 
                 // Insert in transaction
-                db.withTransaction {
+                val inserted = db.withTransaction {
+                    val current = loanDao.getById(loan.id)
+                    val due = installmentDao.getById(installment.id)
+                    if (current == null || current.status != LoanStatus.ACTIVE ||
+                        current.latePenaltyGraceDays != loan.latePenaltyGraceDays ||
+                        current.latePenaltyAmount != penalty.amount || due == null ||
+                        due.amount - due.amountPaid <= 0.005 ||
+                        penaltyDao.getPenaltyForInstallment(installment.id) != null)
+                        return@withTransaction false
                     penaltyDao.insert(penalty)
                     syncDao.insertOperation(syncOp)
+                    true
                 }
+                if (!inserted) continue
 
                 penaltiesApplied++
                 Log.i(TAG, "Applied penalty to installment ${installment.id}: ₱${"%.2f".format(loan.latePenaltyAmount)} ($daysOverdue days overdue)")
